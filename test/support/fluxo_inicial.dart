@@ -4,6 +4,7 @@ import 'package:lembrebem/telas/tela_cadastro1.dart';
 import 'package:lembrebem/telas/tela_cadastro2.dart';
 import 'package:lembrebem/telas/tela_cadastro_cuidador.dart';
 import 'package:lembrebem/telas/tela_login.dart';
+import 'package:lembrebem/telas/tela_redefinir_senha.dart';
 
 import 'interacoes.dart';
 
@@ -15,13 +16,10 @@ Future<void> validarFluxoInicialECadastro(WidgetTester tester) async {
   expect(find.text('Este campo é obrigatório.'), findsNWidgets(2));
   expect(find.byType(TelaLogin), findsOneWidget);
   await tocar(tester, find.text('Esqueci minha senha'));
-  expect(
-    find.text('Entre em contato com o suporte para redefinir sua senha.'),
-    findsOneWidget,
-  );
-  await tester.drag(find.byType(SnackBar), const Offset(0, 100));
-  await tester.pumpAndSettle();
-  expect(find.byType(SnackBar), findsNothing);
+  expect(find.byType(TelaRedefinirSenha), findsOneWidget);
+  expect(find.text('Recuperar Senha'), findsOneWidget);
+  await tocar(tester, find.byIcon(Icons.arrow_back));
+  expect(find.byType(TelaLogin), findsOneWidget);
 
   await tocar(tester, find.text('Cadastre-se'));
   await tocar(tester, find.text('Sou Paciente'));

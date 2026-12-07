@@ -28,7 +28,7 @@ Future<void> preencher(WidgetTester tester, String rotulo, String valor) async {
 Future<void> preencherDadosPessoais(WidgetTester tester) async {
   await preencher(tester, 'Nome completo *', 'Pessoa Teste');
   await preencher(tester, 'CPF *', '12345678901');
-  await preencher(tester, 'Email', 'pessoa@example.com');
+  await preencher(tester, 'E-mail *', 'pessoa@example.com');
   await preencher(tester, 'Data de nascimento *', '01021990');
   await preencher(tester, 'Senha *', 'Teste1234');
 }

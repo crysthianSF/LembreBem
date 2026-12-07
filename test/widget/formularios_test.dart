@@ -49,7 +49,7 @@ void main() {
   testWidgets('Cadastro recusa email inválido e senha fraca', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: TelaCadastro1()));
     await preencherDadosPessoais(tester);
-    await preencher(tester, 'Email', 'email-invalido');
+    await preencher(tester, 'E-mail *', 'email-invalido');
     await preencher(tester, 'Senha *', 'abc');
     await tocar(tester, find.text('Próximo'));
 
