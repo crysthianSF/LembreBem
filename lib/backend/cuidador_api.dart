@@ -13,7 +13,22 @@ class CuidadorApi {
   static const Duration _timeout = Duration(seconds: 10);
 
   SupabaseQuerySchema get _app => _client.schema('app');
-  Future<Map<String, dynamic>?> buscarCuidadorAtual() async {
+  Future<Map<String, dynamic>?> buscarCuidadorAtual() => _buscarCuidadorAtual();
+
+  Future<Map<String, dynamic>> verificarAlteracaoEmail() async {
+    final perfil = await _buscarCuidadorAtual(exigirEmailAtualizado: true);
+    if (perfil == null) {
+      throw StateError('Perfil do cuidador não encontrado.');
+    }
+    return {
+      'email': perfil['email'],
+      'email_pendente': perfil['email_pendente'],
+    };
+  }
+
+  Future<Map<String, dynamic>?> _buscarCuidadorAtual({
+    bool exigirEmailAtualizado = false,
+  }) async {
     final user = _client.auth.currentUser;
     if (user == null) {
       return null;
@@ -29,7 +44,71 @@ class CuidadorApi {
     if (response == null) {
       return null;
     }
-    return Map<String, dynamic>.from(response as Map);
+    final perfil = Map<String, dynamic>.from(response as Map);
+    final User usuario;
+    try {
+      usuario = await _buscarUsuarioConfirmado(user.id);
+    } catch (_) {
+      if (exigirEmailAtualizado) rethrow;
+      return {...perfil, 'email_pendente': _dadosEmail(user)['email_pendente']};
+    }
+    final atualizado = {...perfil, ..._dadosEmail(usuario)};
+    final email = usuario.email;
+    if (email != null &&
+        email != perfil['email'] &&
+        normalizarTelefoneWhatsApp('+${perfil['telefone'] ?? ''}') != null) {
+      try {
+        await _app
+            .from('cuidadores')
+            .update({'email': email})
+            .eq('id', user.id)
+            .timeout(_timeout);
+      } catch (_) {
+        return atualizado;
+      }
+    }
+    return atualizado;
+  }
+
+  Future<User> _buscarUsuarioConfirmado(String id) async {
+    final response = await _client.auth.getUser().timeout(_timeout);
+    final usuario = response.user;
+    if (usuario == null || usuario.id != id) {
+      throw StateError('Não foi possível confirmar o usuário autenticado.');
+    }
+    return usuario;
+  }
+
+  Map<String, dynamic> _dadosEmail(User usuario) {
+    final pendente = usuario.newEmail;
+    return {
+      'email': usuario.email,
+      'email_pendente':
+          pendente == null || pendente.isEmpty || pendente == usuario.email
+              ? null
+              : pendente,
+    };
+  }
+
+  Future<Map<String, dynamic>> solicitarAlteracaoEmail({
+    required String email,
+  }) async {
+    final endereco = email.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(endereco)) {
+      throw ArgumentError('Informe um e-mail válido.');
+    }
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Nenhum usuario autenticado.');
+    }
+    final response = await _client.auth
+        .updateUser(UserAttributes(email: endereco))
+        .timeout(_timeout);
+    final usuario = response.user;
+    if (usuario == null || usuario.id != user.id) {
+      throw StateError('Não foi possível solicitar a alteração de e-mail.');
+    }
+    return _dadosEmail(usuario);
   }
 
   Future<void> registrarCuidador({
@@ -56,22 +135,39 @@ class CuidadorApi {
         .timeout(_timeout);
   }
 
-  Future<void> atualizarTelefone({required String telefone}) async {
+  Future<Map<String, dynamic>> atualizarPerfil({
+    required String nome,
+    required String telefone,
+    String? registroProfissional,
+  }) async {
+    final nomeFormatado = nome.trim();
+    if (nomeFormatado.isEmpty) {
+      throw ArgumentError('Informe seu nome.');
+    }
     final telefoneNormalizado = _telefoneValido(telefone);
+    final registro = registroProfissional?.trim();
     final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Nenhum usuario autenticado.');
     }
+    final usuario = await _buscarUsuarioConfirmado(user.id);
     final perfil = await _app
         .from('cuidadores')
-        .update({'telefone': telefoneNormalizado})
+        .update({
+          if (usuario.email != null) 'email': usuario.email,
+          'nome': nomeFormatado,
+          'telefone': telefoneNormalizado,
+          'registro_profissional':
+              registro == null || registro.isEmpty ? null : registro,
+        })
         .eq('id', user.id)
-        .select('id')
+        .select('id,nome,email,telefone,registro_profissional')
         .maybeSingle()
         .timeout(_timeout);
     if (perfil == null) {
       throw StateError('Não foi possível atualizar o perfil do cuidador.');
     }
+    return {...Map<String, dynamic>.from(perfil), ..._dadosEmail(usuario)};
   }
 
   String _telefoneValido(String telefone) {
