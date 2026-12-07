@@ -8,7 +8,7 @@ import 'package:lembrebem/telas/tela_inicial.dart';
 import 'package:lembrebem/telas/tela_redefinir_senha.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   String? startupError;
