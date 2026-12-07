@@ -13,7 +13,6 @@ dependencies:
   intl: ^0.18.1
   image_picker: ^1.1.2
   shared_preferences: ^2.5.3
-  http: ^1.2.2
   url_launcher: ^6.3.0
   fl_chart: ^0.69.2
   file_picker: ^8.1.4
@@ -21,6 +20,7 @@ dependencies:
   path_provider: ^2.1.4
 
 dev_dependencies:
+  http: ^1.2.2
   flutter_test:
     sdk: flutter
   integration_test:
