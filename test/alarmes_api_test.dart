@@ -318,7 +318,7 @@ void main() {
   );
 
   test(
-    'Sem contatos autorizados não afirma que um aviso foi enviado',
+    'Sem cuidadores autorizados não afirma que um aviso foi enviado',
     () async {
       whatsapp.resultado = const ResultadoEnvioWhatsApp(
         status: 'skipped',
@@ -331,7 +331,7 @@ void main() {
         usuarioId: 'u',
       );
       expect(resultado['notificacao']['status'], 'skipped');
-      expect(resultado['mensagem_notificacao'], contains('Nenhum contato'));
+      expect(resultado['mensagem_notificacao'], contains('Nenhum cuidador'));
     },
   );
 

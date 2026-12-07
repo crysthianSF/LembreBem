@@ -18,6 +18,8 @@ const patient = "22222222-2222-4222-8222-222222222222";
 const requestId = "33333333-3333-4333-8333-333333333333";
 const doseId = "44444444-4444-4444-8444-444444444444";
 const alarmId = "55555555-5555-4555-8555-555555555555";
+const caregiverId = "66666666-6666-4666-8666-666666666666";
+const otherCaregiverId = "77777777-7777-4777-8777-777777777777";
 const now = new Date("2026-11-23T12:00:00.000Z");
 
 function harness() {
@@ -27,7 +29,8 @@ function harness() {
   const sends = new Map<string, SendRow>();
   const deniedPhones = new Set<string>();
   const fixtures: Record<string, Row[]> = {
-    cuidador_pacientes: [{ id: "vinculo" }],
+    cuidador_pacientes: [{ id: "vinculo", cuidador_id: caregiverId }],
+    cuidadores: [{ id: caregiverId, telefone: "5545988888888" }],
     usuarios: [{ id: patient, nome: "Maria", telefone: "(45) 99999-9999" }],
     registro_doses: [{
       id: doseId,
@@ -99,6 +102,19 @@ function harness() {
   };
   return { deps, queries, rpcCalls, requests, fixtures, sends, deniedPhones };
 }
+function setCaregivers(
+  h: ReturnType<typeof harness>,
+  phones: (string | null)[],
+) {
+  h.fixtures.cuidadores = phones.map((telefone, index) => ({
+    id: `88888888-8888-4888-8888-${String(index).padStart(12, "0")}`,
+    telefone,
+  }));
+  h.fixtures.cuidador_pacientes = h.fixtures.cuidadores.map((caregiver) => ({
+    cuidador_id: caregiver.id,
+  }));
+}
+
 function post(body: Row, authorization = "Bearer test-session"): Request {
   return new Request("https://example.invalid/function", {
     method: "POST",
@@ -447,11 +463,9 @@ Deno.test("dose tomada nao pode gerar aviso de dose perdida", async () => {
   equal((await alert(post({ dose_id: doseId }), h.deps)).status, 403);
   equal(h.requests.length, 0);
 });
-Deno.test("alerta deduplica telefones, ignora sem opt-in e nao recebe texto medico cliente", async () => {
+Deno.test("alerta deduplica cuidadores e ignora quem nao autorizou", async () => {
   const h = harness();
-  h.fixtures.contatos_emergencia = [{ telefone: "(45) 98888-8888" }, {
-    telefone: "+5545988888888",
-  }, { telefone: "(45) 97777-7777" }];
+  setCaregivers(h, ["5545988888888", "5545988888888", "5545977777777"]);
   h.deniedPhones.add("5545977777777");
   const response = await alert(post({ dose_id: doseId }), h.deps);
   equal(response.status, 200);
@@ -462,14 +476,145 @@ Deno.test("alerta deduplica telefones, ignora sem opt-in e nao recebe texto medi
   equal(h.requests.length, 1);
   equal(h.rpcCalls[0].args.p_chave, `alerta:${doseId}:5545988888888`);
 });
-Deno.test("alerta sem contato elegivel retorna skipped", async () => {
+Deno.test("sem cuidador vinculado nao envia ao paciente nem aos contatos de emergencia", async () => {
   const h = harness();
-  h.fixtures.contatos_emergencia = [];
+  h.fixtures.cuidador_pacientes = [];
   equal(
     (await (await alert(post({ dose_id: doseId }), h.deps)).json()).status,
     "skipped",
   );
   equal(h.requests.length, 0);
+  equal(h.rpcCalls.length, 0);
+  equal(h.queries.some((q) => q.table === "contatos_emergencia"), false);
+  equal(h.queries.find((q) => q.table === "usuarios")!.query.select, "nome");
+});
+Deno.test("alerta envia ao cuidador vinculado usando telefone do cadastro", async () => {
+  const h = harness();
+  h.fixtures.cuidador_pacientes = [{ cuidador_id: caregiverId }];
+  h.fixtures.cuidadores = [{ id: caregiverId, telefone: "5545966666666" }];
+  const response = await alert(post({ dose_id: doseId }), h.deps);
+  equal(response.status, 200);
+  equal((await response.json()).accepted, 1);
+  equal(h.requests[0].body.to, "5545966666666");
+  equal((h.requests[0].body.template as Row).name, "lembrebem_dose_perdida");
+  equal(h.queries.some((q) => q.table === "contatos_emergencia"), false);
+  equal(
+    h.queries.find((q) => q.table === "cuidador_pacientes")!.query.paciente_id,
+    `eq.${actor}`,
+  );
+  equal(
+    h.queries.find((q) => q.table === "cuidadores")!.query.id,
+    `in.(${caregiverId})`,
+  );
+  equal(h.rpcCalls[0].args.p_chave, `alerta:${doseId}:5545966666666`);
+});
+Deno.test("alerta exclui cuidador fora dos vinculos e ids invalidos", async () => {
+  const h = harness();
+  h.fixtures.cuidador_pacientes = [
+    { cuidador_id: caregiverId },
+    { cuidador_id: "id-invalido" },
+  ];
+  h.fixtures.cuidadores = [
+    { id: caregiverId, telefone: "5545966666666" },
+    { id: otherCaregiverId, telefone: "5545977777777" },
+  ];
+  equal((await alert(post({ dose_id: doseId }), h.deps)).status, 200);
+  equal(h.requests.map((r) => r.body.to), ["5545966666666"]);
+  equal(
+    h.queries.find((q) => q.table === "cuidadores")!.query.id,
+    `in.(${caregiverId})`,
+  );
+  h.fixtures.cuidador_pacientes = [];
+  h.requests.length = 0;
+  h.queries.length = 0;
+  equal(
+    (await (await alert(post({ dose_id: doseId }), h.deps)).json()).status,
+    "skipped",
+  );
+  equal(h.requests.length, 0);
+  equal(h.queries.some((q) => q.table === "cuidadores"), false);
+});
+Deno.test("dois cuidadores com mesmo telefone nao duplicam alerta nem retentativa", async () => {
+  const h = harness();
+  setCaregivers(h, ["5545988888888", "5545988888888"]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    equal(
+      (await (await alert(post({ dose_id: doseId }), h.deps)).json()).accepted,
+      1,
+    );
+  }
+  equal(h.requests.length, 1);
+  equal(h.sends.size, 1);
+});
+Deno.test("alerta preserva DDI internacional do cuidador", async () => {
+  const h = harness();
+  h.fixtures.cuidador_pacientes = [{ cuidador_id: caregiverId }];
+  h.fixtures.cuidadores = [{ id: caregiverId, telefone: "12025550123" }];
+  const response = await alert(post({ dose_id: doseId }), h.deps);
+  equal(response.status, 200);
+  equal((await response.json()).accepted, 1);
+  equal(h.requests.map((r) => r.body.to), ["12025550123"]);
+  equal(h.rpcCalls[0].args.p_chave, `alerta:${doseId}:12025550123`);
+  equal(h.sends.size, 1);
+});
+Deno.test("telefone de cuidador fora do formato canonico nao gera envio", async () => {
+  const h = harness();
+  h.fixtures.cuidador_pacientes = [{ cuidador_id: caregiverId }];
+  for (const phone of ["(45) 96666-6666", "+12025550123", "telefone", ""]) {
+    h.fixtures.cuidadores = [{ id: caregiverId, telefone: phone }];
+    const body = await (await alert(post({ dose_id: doseId }), h.deps)).json();
+    equal(body.status, "skipped");
+    equal(body.skipped, 1);
+  }
+  equal(h.requests.length, 0);
+  equal(h.rpcCalls.length, 0);
+});
+Deno.test("cuidador sem ACEITO ou com telefone ausente nao recebe alerta", async () => {
+  const h = harness();
+  setCaregivers(h, ["5545966666666", null]);
+  h.deniedPhones.add("5545966666666");
+  const body = await (await alert(post({ dose_id: doseId }), h.deps)).json();
+  equal(body.status, "skipped");
+  equal(body.accepted, 0);
+  equal(body.skipped, 2);
+  equal(h.requests.length, 0);
+});
+Deno.test("falha ao consultar cuidadores nao envia somente parte dos avisos", async () => {
+  const h = harness();
+  const read = h.deps.db.rows;
+  h.deps.db.rows = (schema, table, query) =>
+    table === "cuidadores"
+      ? Promise.reject(new HttpError(503, "DATABASE_ERROR", "Indisponível"))
+      : read(schema, table, query);
+  equal((await alert(post({ dose_id: doseId }), h.deps)).status, 503);
+  equal(h.requests.length, 0);
+  equal(h.rpcCalls.length, 0);
+});
+Deno.test("alerta consulta paginas de vinculos sem perder cuidadores", async () => {
+  const h = harness();
+  h.fixtures.cuidadores = [
+    { id: caregiverId, telefone: "5545966666666" },
+    { id: otherCaregiverId, telefone: "5545977777777" },
+  ];
+  const read = h.deps.db.rows;
+  const offsets: string[] = [];
+  h.deps.db.rows = (schema, table, query) => {
+    if (table !== "cuidador_pacientes") return read(schema, table, query);
+    offsets.push(query.offset);
+    equal(query.paciente_id, `eq.${actor}`);
+    return Promise.resolve(
+      query.offset === "0"
+        ? Array.from({ length: 100 }, () => ({ cuidador_id: caregiverId }))
+        : [{ cuidador_id: otherCaregiverId }],
+    );
+  };
+  const body = await (await alert(post({ dose_id: doseId }), h.deps)).json();
+  equal(body.accepted, 2);
+  equal(offsets, ["0", "100"]);
+  equal(h.requests.map((r) => r.body.to).sort(), [
+    "5545966666666",
+    "5545977777777",
+  ]);
 });
 Deno.test("webhook GET devolve challenge somente com verify token valido", async () => {
   const h = harness();
@@ -619,12 +764,9 @@ Deno.test("webhook transmite correlacao opaca e destinatario validados", async (
   equal(h.rpcCalls[0].args.p_telefone, "5545999999999");
 });
 
-Deno.test("alertas limitam concorrencia e continuam apos falha de um contato", async () => {
+Deno.test("alertas limitam concorrencia e continuam apos falha de um cuidador", async () => {
   const h = harness();
-  h.fixtures.contatos_emergencia = Array.from(
-    { length: 10 },
-    (_, i) => ({ telefone: `+554599999999${i}` }),
-  );
+  setCaregivers(h, Array.from({ length: 10 }, (_, i) => `554599999999${i}`));
   let active = 0;
   let maximum = 0;
   let calls = 0;
@@ -648,13 +790,38 @@ Deno.test("alertas limitam concorrencia e continuam apos falha de um contato", a
   equal(body.accepted, 9);
   equal(body.unknown, 1);
 });
-
-Deno.test("mais de dez contatos nao causa truncamento silencioso", async () => {
+Deno.test("mais de dez numeros distintos de cuidadores nao causa truncamento silencioso", async () => {
+  const h = harness();
+  setCaregivers(
+    h,
+    Array.from(
+      { length: 11 },
+      (_, i) => `55459999999${String(i).padStart(2, "0")}`,
+    ),
+  );
+  const response = await alert(post({ dose_id: doseId }), h.deps);
+  equal(response.status, 400);
+  ok((await response.json()).message.includes("cuidadores vinculados"));
+  equal(h.requests.length, 0);
+  equal(h.rpcCalls.length, 0);
+});
+Deno.test("contatos de emergencia nao entram no limite nem nos destinatarios do alerta", async () => {
   const h = harness();
   h.fixtures.contatos_emergencia = Array.from(
     { length: 11 },
-    () => ({ telefone: "(45) 99999-9999" }),
+    (_, i) => ({ telefone: `+55459999999${String(i).padStart(2, "0")}` }),
   );
-  equal((await alert(post({ dose_id: doseId }), h.deps)).status, 400);
-  equal(h.requests.length, 0);
+  const response = await alert(post({ dose_id: doseId }), h.deps);
+  equal(response.status, 200);
+  equal((await response.json()).accepted, 1);
+  equal(h.requests.map((r) => r.body.to), ["5545988888888"]);
+  equal(h.queries.some((q) => q.table === "contatos_emergencia"), false);
+});
+Deno.test("mais de dez cuidadores com mesmo numero contam como um destinatario", async () => {
+  const h = harness();
+  setCaregivers(h, Array.from({ length: 11 }, () => "5545999999999"));
+  const response = await alert(post({ dose_id: doseId }), h.deps);
+  equal(response.status, 200);
+  equal((await response.json()).accepted, 1);
+  equal(h.requests.length, 1);
 });

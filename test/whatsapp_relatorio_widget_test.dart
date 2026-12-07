@@ -12,6 +12,7 @@ class _CuidadorMemoria extends CuidadorApi {
   Future<Map<String, dynamic>?> buscarCuidadorAtual() async => {
     'id': 'cuidador',
     'nome': 'Cuidador Teste',
+    'telefone': '5545999999999',
   };
 
   @override

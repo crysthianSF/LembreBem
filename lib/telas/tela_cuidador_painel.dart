@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:lembrebem/backend/auth_api.dart';
 import 'package:lembrebem/backend/cuidador_api.dart';
+import 'package:lembrebem/backend/telefone_whatsapp.dart';
 import 'package:lembrebem/backend/whatsapp_api.dart';
 import 'package:lembrebem/telas/fundo_decorado.dart';
 import 'package:lembrebem/telas/tela_inicial.dart';
@@ -26,6 +27,23 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
   late final WhatsAppApi _whatsAppApi = widget.whatsAppApi ?? WhatsAppApi();
   final AuthApi _authApi = AuthApi();
   bool _enviandoRelatorio = false;
+  final _perfilFormKey = GlobalKey<FormState>();
+  final _nomeController = TextEditingController();
+  final _telefoneController = TextEditingController();
+  final _registroController = TextEditingController();
+  final _emailFormKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  bool _editandoPerfil = false;
+  bool _salvandoPerfil = false;
+  bool _editandoEmail = false;
+  bool _salvandoEmail = false;
+  bool _verificandoEmail = false;
+
+  bool get _salvandoDados =>
+      _salvandoPerfil || _salvandoEmail || _verificandoEmail;
+
+  bool get _telefonePendente =>
+      normalizarTelefoneWhatsApp('+${_cuidador?['telefone'] ?? ''}') == null;
 
   _AbaCuidador _abaAtiva = _AbaCuidador.pacientes;
 
@@ -43,6 +61,175 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
   void initState() {
     super.initState();
     _carregarTudo();
+  }
+
+  @override
+  void dispose() {
+    _nomeController.dispose();
+    _telefoneController.dispose();
+    _registroController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  void _preencherCamposPerfil() {
+    _nomeController.text = _cuidador?['nome']?.toString() ?? '';
+    final telefone = normalizarTelefoneWhatsApp(
+      '+${_cuidador?['telefone'] ?? ''}',
+    );
+    _telefoneController.text = telefone == null ? '' : '+$telefone';
+    _registroController.text =
+        _cuidador?['registro_profissional']?.toString() ?? '';
+  }
+
+  void _preencherCampoEmail() {
+    _emailController.text =
+        _cuidador?['email_pendente']?.toString() ??
+        _cuidador?['email']?.toString() ??
+        '';
+  }
+
+  void _editarPerfil() {
+    if (_salvandoDados) return;
+    setState(() {
+      _preencherCamposPerfil();
+      _editandoPerfil = true;
+    });
+  }
+
+  void _cancelarEdicaoPerfil() {
+    if (_salvandoDados) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _preencherCamposPerfil();
+      _editandoPerfil = false;
+    });
+  }
+
+  Future<void> _salvarPerfil() async {
+    if (_salvandoDados || !(_perfilFormKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _salvandoPerfil = true);
+    try {
+      final dados = await _cuidadorApi.atualizarPerfil(
+        nome: _nomeController.text,
+        telefone: _telefoneController.text,
+        registroProfissional: _registroController.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cuidador = {...?_cuidador, ...dados};
+        _preencherCamposPerfil();
+        _editandoPerfil = false;
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Dados atualizados.')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível salvar os dados. Tente novamente.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _salvandoPerfil = false);
+    }
+  }
+
+  void _editarEmail() {
+    if (_salvandoDados) return;
+    setState(() {
+      _preencherCampoEmail();
+      _editandoEmail = true;
+    });
+  }
+
+  void _cancelarEdicaoEmail() {
+    if (_salvandoDados) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _preencherCampoEmail();
+      _editandoEmail = false;
+    });
+  }
+
+  Future<void> _salvarEmail() async {
+    if (_salvandoDados || !(_emailFormKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _salvandoEmail = true);
+    try {
+      final dados = await _cuidadorApi.solicitarAlteracaoEmail(
+        email: _emailController.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _cuidador = {...?_cuidador, ...dados};
+        _preencherCampoEmail();
+        _editandoEmail = false;
+      });
+      final pendente = dados['email_pendente']?.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            pendente != null && pendente.isNotEmpty
+                ? 'Verifique seu e-mail para confirmar a alteração.'
+                : 'E-mail atualizado.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível alterar o e-mail. Tente novamente.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _salvandoEmail = false);
+    }
+  }
+
+  Future<void> _verificarConfirmacaoEmail() async {
+    if (_salvandoDados) return;
+    setState(() => _verificandoEmail = true);
+    try {
+      final dados = await _cuidadorApi.verificarAlteracaoEmail();
+      if (!mounted) return;
+      setState(() {
+        _cuidador = {
+          ...?_cuidador,
+          'email': dados['email'],
+          'email_pendente': dados['email_pendente'],
+        };
+        if (!_editandoEmail) _preencherCampoEmail();
+      });
+      final pendente = dados['email_pendente']?.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            pendente != null && pendente.isNotEmpty
+                ? 'A confirmação do e-mail ainda está pendente.'
+                : 'E-mail atualizado.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível verificar a confirmação. Tente novamente.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _verificandoEmail = false);
+    }
   }
 
   Future<void> _carregarTudo() async {
@@ -88,6 +275,11 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
       }
       setState(() {
         _cuidador = cuidador;
+        _preencherCamposPerfil();
+        _preencherCampoEmail();
+        _editandoPerfil = _telefonePendente;
+        _editandoEmail = false;
+        if (_telefonePendente) _abaAtiva = _AbaCuidador.perfil;
         _pacientes = pacientes;
         _carregando = false;
       });
@@ -1571,9 +1763,207 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
     );
   }
 
+  Widget _dadoPerfil(String rotulo, String valor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        RotuloSecao(rotulo),
+        const SizedBox(height: 2),
+        Text(
+          valor.isEmpty ? 'Não informado' : valor,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF374151),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cartaoDadosPerfil() {
+    final telefone = normalizarTelefoneWhatsApp(
+      '+${_cuidador?['telefone'] ?? ''}',
+    );
+    return CartaoBranco(
+      padding: const EdgeInsets.all(18),
+      child: Form(
+        key: _perfilFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Dados do cuidador',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF1F2937),
+              ),
+            ),
+            const Divider(color: Color(0xFFF3F4F6)),
+            const SizedBox(height: 6),
+            if (_telefonePendente) ...[
+              const Text(
+                'Complete seu cadastro: o telefone é obrigatório '
+                'para receber avisos de dose perdida.',
+                style: TextStyle(
+                  color: corEmergencia,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_editandoPerfil) ...[
+              CampoComIcone(
+                key: const Key('perfil-cuidador-nome'),
+                controller: _nomeController,
+                rotulo: 'Nome completo *',
+                icone: Icons.person_outline,
+                teclado: TextInputType.name,
+                validador:
+                    (valor) =>
+                        valor == null || valor.trim().isEmpty
+                            ? 'Informe seu nome.'
+                            : null,
+                habilitado: !_salvandoDados,
+              ),
+              const SizedBox(height: 14),
+              CampoComIcone(
+                key: const Key('perfil-cuidador-telefone'),
+                controller: _telefoneController,
+                rotulo: 'Telefone com WhatsApp *',
+                dica: '(45) 99999-9999 ou +55 45 99999-9999',
+                icone: Icons.phone_outlined,
+                teclado: TextInputType.phone,
+                validador: validarTelefoneWhatsApp,
+                habilitado: !_salvandoDados,
+              ),
+              const SizedBox(height: 14),
+              CampoComIcone(
+                key: const Key('perfil-cuidador-registro'),
+                controller: _registroController,
+                rotulo: 'COREN/CRM (opcional)',
+                icone: Icons.badge_outlined,
+                habilitado: !_salvandoDados,
+              ),
+            ] else ...[
+              _dadoPerfil(
+                'Nome completo',
+                _cuidador?['nome']?.toString() ?? '',
+              ),
+              const SizedBox(height: 14),
+              _dadoPerfil(
+                'Telefone com WhatsApp',
+                telefone == null ? '' : '+$telefone',
+              ),
+              const SizedBox(height: 14),
+              _dadoPerfil(
+                'Registro profissional (COREN/CRM)',
+                _cuidador?['registro_profissional']?.toString() ?? '',
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'Para receber os avisos dos pacientes vinculados, '
+              'envie ACEITO deste número para o WhatsApp do '
+              'LembreBem. Você pode cancelar enviando SAIR.',
+              style: TextStyle(fontSize: 12, color: corTextoCinza),
+            ),
+            const SizedBox(height: 14),
+            if (_editandoPerfil) ...[
+              BotaoPrimario(
+                texto: 'Salvar alterações',
+                carregando: _salvandoPerfil,
+                onPressed: _salvandoDados ? null : _salvarPerfil,
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _salvandoDados ? null : _cancelarEdicaoPerfil,
+                child: const Text('Cancelar'),
+              ),
+            ] else
+              BotaoPrimario(
+                texto: 'Editar perfil',
+                icone: Icons.edit_outlined,
+                onPressed: _salvandoDados ? null : _editarPerfil,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cartaoEmailPerfil() {
+    final email = _cuidador?['email']?.toString() ?? '';
+    final pendente = _cuidador?['email_pendente']?.toString();
+    return CartaoBranco(
+      padding: const EdgeInsets.all(18),
+      child: Form(
+        key: _emailFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _dadoPerfil('E-mail de acesso', email),
+            if (pendente != null && pendente.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Confirmação pendente para $pendente',
+                style: const TextStyle(fontSize: 12, color: corTextoCinza),
+              ),
+              const SizedBox(height: 10),
+              BotaoPrimario(
+                texto: 'Verificar confirmação',
+                contorno: true,
+                carregando: _verificandoEmail,
+                onPressed: _salvandoDados ? null : _verificarConfirmacaoEmail,
+              ),
+            ],
+            const SizedBox(height: 14),
+            if (_editandoEmail) ...[
+              CampoComIcone(
+                key: const Key('perfil-cuidador-email'),
+                controller: _emailController,
+                rotulo: 'Novo e-mail *',
+                icone: Icons.email_outlined,
+                teclado: TextInputType.emailAddress,
+                habilitado: !_salvandoDados,
+                validador: (valor) {
+                  final emailInformado = valor?.trim() ?? '';
+                  if (emailInformado.isEmpty) return 'Informe seu e-mail.';
+                  if (!RegExp(
+                    r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                  ).hasMatch(emailInformado)) {
+                    return 'Informe um e-mail válido.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              BotaoPrimario(
+                texto: 'Salvar e-mail',
+                carregando: _salvandoEmail,
+                onPressed: _salvandoDados ? null : _salvarEmail,
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _salvandoDados ? null : _cancelarEdicaoEmail,
+                child: const Text('Cancelar alteração de e-mail'),
+              ),
+            ] else
+              BotaoPrimario(
+                texto: 'Alterar e-mail',
+                contorno: true,
+                icone: Icons.email_outlined,
+                onPressed: _salvandoDados ? null : _editarEmail,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _abaPerfil() {
     final nome = _cuidador?['nome']?.toString() ?? 'Cuidador';
-    final email = _cuidador?['email']?.toString() ?? '';
     final registro = _cuidador?['registro_profissional']?.toString() ?? '';
 
     return Column(
@@ -1630,45 +2020,9 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CartaoBranco(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '👤 Dados Profissionais',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF1F2937),
-                          ),
-                        ),
-                        const Divider(color: Color(0xFFF3F4F6)),
-                        const SizedBox(height: 6),
-                        const RotuloSecao('Registro profissional'),
-                        const SizedBox(height: 2),
-                        Text(
-                          registro.isEmpty ? 'Não informado' : registro,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF374151),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        const RotuloSecao('E-mail de acesso'),
-                        const SizedBox(height: 2),
-                        Text(
-                          email,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF374151),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _cartaoDadosPerfil(),
+                  const SizedBox(height: 14),
+                  _cartaoEmailPerfil(),
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(18),

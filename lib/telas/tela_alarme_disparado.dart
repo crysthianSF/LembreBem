@@ -276,7 +276,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
                         Column(
                           children: [
                             const SizedBox(height: 12),
-                            // Badge indicando chamada
                             _badgeTentativa(eSegundaTentativa),
                           ],
                         ),
@@ -285,7 +284,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
 
                         Column(
                           children: [
-                            // Ícone animado
                             ScaleTransition(
                               scale: _pulseAnimation,
                               child: Container(
@@ -323,7 +321,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
 
                             const SizedBox(height: 24),
 
-                            // Título principal
                             Text(
                               eSegundaTentativa
                                   ? 'Atenção: 2ª Chamada!'
@@ -352,7 +349,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
 
                             const SizedBox(height: 20),
 
-                            // Cartão com detalhes do medicamento
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.all(20),
@@ -419,7 +415,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
                               ),
                             ),
 
-                            // O envio depende dos contatos e da autorização no WhatsApp.
                             if (eSegundaTentativa) ...[
                               const SizedBox(height: 14),
                               Container(
@@ -444,7 +439,7 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
                                     SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
-                                        'Se não confirmar, tentaremos avisar os contatos de confiança que autorizaram receber mensagens pelo WhatsApp.',
+                                        'Se não confirmar, tentaremos avisar os cuidadores vinculados que autorizaram receber mensagens pelo WhatsApp.',
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -463,7 +458,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
 
                         Column(
                           children: [
-                            // Contador regressivo
                             Text(
                               'Silenciando automaticamente em ${_segundosRestantes}s',
                               style: const TextStyle(
@@ -473,7 +467,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
                             ),
                             const SizedBox(height: 12),
 
-                            // Botão principal: Tomei o medicamento
                             BotaoPrimario(
                               texto: 'Tomei o medicamento',
                               cor: const Color(0xFF16A34A),
@@ -483,7 +476,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
 
                             const SizedBox(height: 12),
 
-                            // Botão secundário: Soneca na 1ª tentativa ou Desligar na 2ª tentativa
                             if (!eSegundaTentativa) ...[
                               SizedBox(
                                 width: double.infinity,
@@ -516,7 +508,6 @@ class _TelaAlarmeDisparadoState extends State<TelaAlarmeDisparado>
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              // Atalho para teste rápido de 1 minuto (facilita muito testar a 2ª chamada sem esperar 10 min)
                               TextButton.icon(
                                 icon: const Icon(
                                   Icons.flash_on,

@@ -46,7 +46,6 @@ void main() {
       expect(find.text('Lembrar em 10 minutos'), findsOneWidget);
       expect(find.text('Testar 2ª chamada em 1 minuto'), findsOneWidget);
 
-      // Clica em Soneca
       await tester.tap(find.text('Lembrar em 10 minutos'));
       await tester.pump();
       expect(soneca, isTrue);
@@ -97,7 +96,7 @@ void main() {
               escalou = true;
               return {
                 'mensagem_notificacao':
-                    'Nenhum contato com WhatsApp autorizado está disponível.',
+                    'Nenhum cuidador vinculado com WhatsApp autorizado está disponível.',
               };
             },
           ),
@@ -107,13 +106,12 @@ void main() {
       expect(find.text('2ª Chamada'), findsOneWidget);
       expect(
         find.text(
-          'Se não confirmar, tentaremos avisar os contatos de confiança que autorizaram receber mensagens pelo WhatsApp.',
+          'Se não confirmar, tentaremos avisar os cuidadores vinculados que autorizaram receber mensagens pelo WhatsApp.',
         ),
         findsOneWidget,
       );
       expect(find.text('Desligar alarme'), findsOneWidget);
 
-      // Clica no botao de desligar / escalar
       await tester.tap(find.text('Desligar alarme'));
       await tester.pump();
       expect(escalou, isTrue);
