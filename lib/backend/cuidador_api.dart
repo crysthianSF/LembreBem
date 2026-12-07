@@ -1,15 +1,20 @@
 import 'package:lembrebem/backend/supabase_backend.dart';
+import 'package:lembrebem/backend/telefone_whatsapp.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 class CuidadorApi {
+  CuidadorApi({SupabaseClient? client}) : _clientOverride = client;
+
+  final SupabaseClient? _clientOverride;
+  SupabaseClient get _client => _clientOverride ?? SupabaseBackend.client;
   static const Duration _timeout = Duration(seconds: 10);
 
-  SupabaseQuerySchema get _app => SupabaseBackend.appSchema;
+  SupabaseQuerySchema get _app => _client.schema('app');
   Future<Map<String, dynamic>?> buscarCuidadorAtual() async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final user = _client.auth.currentUser;
     if (user == null) {
       return null;
     }
@@ -30,9 +35,11 @@ class CuidadorApi {
   Future<void> registrarCuidador({
     required String nome,
     required String email,
+    required String telefone,
     String? registroProfissional,
   }) async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final telefoneNormalizado = _telefoneValido(telefone);
+    final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Nenhum usuario autenticado.');
     }
@@ -43,9 +50,36 @@ class CuidadorApi {
           'id': user.id,
           'nome': nome,
           'email': email,
+          'telefone': telefoneNormalizado,
           'registro_profissional': registroProfissional,
         })
         .timeout(_timeout);
+  }
+
+  Future<void> atualizarTelefone({required String telefone}) async {
+    final telefoneNormalizado = _telefoneValido(telefone);
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Nenhum usuario autenticado.');
+    }
+    final perfil = await _app
+        .from('cuidadores')
+        .update({'telefone': telefoneNormalizado})
+        .eq('id', user.id)
+        .select('id')
+        .maybeSingle()
+        .timeout(_timeout);
+    if (perfil == null) {
+      throw StateError('Não foi possível atualizar o perfil do cuidador.');
+    }
+  }
+
+  String _telefoneValido(String telefone) {
+    final normalizado = normalizarTelefoneWhatsApp(telefone);
+    if (normalizado == null) {
+      throw ArgumentError(validarTelefoneWhatsApp(telefone));
+    }
+    return normalizado;
   }
 
   Future<void> vincularPaciente({required String codigo}) async {
@@ -55,7 +89,7 @@ class CuidadorApi {
   }
 
   Future<List<Map<String, dynamic>>> listarPacientes() async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Nenhum usuario autenticado.');
     }
@@ -88,7 +122,7 @@ class CuidadorApi {
   }
 
   Future<void> desvincularPaciente({required String pacienteId}) async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Nenhum usuario autenticado.');
     }
@@ -183,38 +217,39 @@ class CuidadorApi {
   }
 
   Future<String> emitirConviteCuidador({required String cuidadorId}) async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Usuário precisa estar autenticado como paciente.');
     }
 
     final random = Random.secure();
     final bytes = List<int>.generate(32, (i) => random.nextInt(256));
-    
+
     final tokenOriginal = base64UrlEncode(bytes);
 
     final tokenHash = sha256.convert(utf8.encode(tokenOriginal)).toString();
 
-    await _app.rpc('emitir_convite_paciente', params: {
-      'p_cuidador_id': cuidadorId,
-      'p_token_hash': tokenHash,
-    }).timeout(_timeout);
+    await _app
+        .rpc(
+          'emitir_convite_paciente',
+          params: {'p_cuidador_id': cuidadorId, 'p_token_hash': tokenHash},
+        )
+        .timeout(_timeout);
 
     return tokenOriginal;
   }
 
   Future<void> aceitarConvitePaciente({required String tokenRecebido}) async {
-    final user = SupabaseBackend.client.auth.currentUser;
+    final user = _client.auth.currentUser;
     if (user == null) {
       throw StateError('Cuidador precisa estar autenticado.');
     }
 
-    // Calcula o hash SHA-256 do token recebido para enviar ao banco
-    final tokenHash = sha256.convert(utf8.encode(tokenRecebido.trim())).toString();
+    final tokenHash =
+        sha256.convert(utf8.encode(tokenRecebido.trim())).toString();
 
-    await _app.rpc('consumir_convite_cuidador', params: {
-      'p_token_hash': tokenHash,
-    }).timeout(_timeout);
+    await _app
+        .rpc('consumir_convite_cuidador', params: {'p_token_hash': tokenHash})
+        .timeout(_timeout);
   }
-
 }

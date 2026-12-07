@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:lembrebem/backend/auth_api.dart';
 import 'package:lembrebem/backend/cuidador_api.dart';
+import 'package:lembrebem/backend/telefone_whatsapp.dart';
 import 'package:lembrebem/backend/whatsapp_api.dart';
 import 'package:lembrebem/telas/fundo_decorado.dart';
 import 'package:lembrebem/telas/tela_inicial.dart';
@@ -26,6 +27,12 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
   late final WhatsAppApi _whatsAppApi = widget.whatsAppApi ?? WhatsAppApi();
   final AuthApi _authApi = AuthApi();
   bool _enviandoRelatorio = false;
+  final _telefoneFormKey = GlobalKey<FormState>();
+  final _telefoneController = TextEditingController();
+  bool _salvandoTelefone = false;
+
+  bool get _telefonePendente =>
+      normalizarTelefoneWhatsApp('+${_cuidador?['telefone'] ?? ''}') == null;
 
   _AbaCuidador _abaAtiva = _AbaCuidador.pacientes;
 
@@ -43,6 +50,40 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
   void initState() {
     super.initState();
     _carregarTudo();
+  }
+
+  @override
+  void dispose() {
+    _telefoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _salvarTelefone() async {
+    if (_salvandoTelefone || !_telefoneFormKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    final entrada = _telefoneController.text;
+    final telefone = normalizarTelefoneWhatsApp(entrada)!;
+    setState(() => _salvandoTelefone = true);
+    try {
+      await _cuidadorApi.atualizarTelefone(telefone: entrada);
+      if (!mounted) return;
+      setState(() {
+        _cuidador = {...?_cuidador, 'telefone': telefone};
+        _telefoneController.text = '+$telefone';
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Telefone atualizado.')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não foi possível salvar o telefone. Tente novamente.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _salvandoTelefone = false);
+    }
   }
 
   Future<void> _carregarTudo() async {
@@ -88,6 +129,13 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
       }
       setState(() {
         _cuidador = cuidador;
+        final valorSalvo = cuidador?['telefone']?.toString();
+        final telefone =
+            valorSalvo == null
+                ? null
+                : normalizarTelefoneWhatsApp('+$valorSalvo');
+        _telefoneController.text = telefone == null ? '' : '+$telefone';
+        if (_telefonePendente) _abaAtiva = _AbaCuidador.perfil;
         _pacientes = pacientes;
         _carregando = false;
       });
@@ -1630,6 +1678,55 @@ class _TelaCuidadorPainelState extends State<TelaCuidadorPainel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  CartaoBranco(
+                    padding: const EdgeInsets.all(18),
+                    child: Form(
+                      key: _telefoneFormKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_telefonePendente) ...[
+                            const Text(
+                              'Complete seu cadastro: o telefone é obrigatório '
+                              'para receber avisos de dose perdida.',
+                              style: TextStyle(
+                                color: corEmergencia,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          CampoComIcone(
+                            key: const Key('perfil-cuidador-telefone'),
+                            controller: _telefoneController,
+                            rotulo: 'Telefone com WhatsApp *',
+                            dica: '(45) 99999-9999 ou +55 45 99999-9999',
+                            icone: Icons.phone_outlined,
+                            teclado: TextInputType.phone,
+                            validador: validarTelefoneWhatsApp,
+                            habilitado: !_salvandoTelefone,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Para receber os avisos dos pacientes vinculados, '
+                            'envie ACEITO deste número para o WhatsApp do '
+                            'LembreBem. Você pode cancelar enviando SAIR.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: corTextoCinza,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          BotaoPrimario(
+                            texto: 'Salvar telefone',
+                            carregando: _salvandoTelefone,
+                            onPressed: _salvarTelefone,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   CartaoBranco(
                     padding: const EdgeInsets.all(18),
                     child: Column(

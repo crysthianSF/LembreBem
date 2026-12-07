@@ -68,14 +68,15 @@ class ResultadoEnvioWhatsApp {
 
   String get mensagemAlerta {
     if (encaminhado) {
-      return 'Aviso encaminhado para envio aos contatos de confiança.';
+      return 'Aviso encaminhado para envio aos cuidadores vinculados.';
     }
     return switch (status) {
       'partial' =>
-        'Aviso encaminhado a alguns contatos. '
+        'Aviso encaminhado a alguns cuidadores. '
             'Outros não puderam receber.',
-      'processing' => 'O aviso aos contatos ainda está em processamento.',
-      'skipped' => 'Nenhum contato com WhatsApp autorizado está disponível.',
+      'processing' => 'O aviso aos cuidadores ainda está em processamento.',
+      'skipped' =>
+        'Nenhum cuidador vinculado com WhatsApp autorizado está disponível.',
       'failed' => 'Não foi possível enviar o aviso pelo WhatsApp.',
       _ => 'Ainda não foi possível confirmar o envio do aviso pelo WhatsApp.',
     };

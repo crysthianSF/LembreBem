@@ -295,7 +295,7 @@ void main() {
     expect(resultado.aceitos, 1);
     expect(resultado.falhas, 1);
     expect(resultado.ignorados, 2);
-    expect(resultado.mensagemAlerta, contains('alguns contatos'));
+    expect(resultado.mensagemAlerta, contains('alguns cuidadores'));
     expect(resultado.mensagemAlerta, isNot(contains('entregue')));
   });
 

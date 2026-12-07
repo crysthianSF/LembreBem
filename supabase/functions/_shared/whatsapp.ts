@@ -457,6 +457,31 @@ export async function report(
   }
 }
 
+async function caregiverLinks(
+  deps: Dependencies,
+  patientId: string,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let offset = 0;; offset += 100) {
+    const page = await deps.db.rows("app", "cuidador_pacientes", {
+      select: "cuidador_id",
+      paciente_id: `eq.${patientId}`,
+      order: "id.asc",
+      limit: "100",
+      offset: String(offset),
+    });
+    rows.push(...page);
+    if (rows.length > 1_000) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "Há cuidadores vinculados demais para consultar os destinatários. Revise os vínculos antes de enviar o aviso.",
+      );
+    }
+    if (page.length < 100) return rows;
+  }
+}
+
 export async function alert(
   req: Request,
   deps: Dependencies,
@@ -509,29 +534,42 @@ export async function alert(
       id: `eq.${actor}`,
       limit: "1",
     });
-    const contacts = await deps.db.rows("app", "contatos_emergencia", {
-      select: "telefone",
-      usuario_id: `eq.${actor}`,
-      limit: "11",
+    const links = await caregiverLinks(deps, actor);
+    const caregiverIds = [
+      ...new Set(links.map((link) => link.cuidador_id).filter(isUuid)),
+    ];
+    const caregivers: Row[] = [];
+    for (let offset = 0; offset < caregiverIds.length; offset += 100) {
+      const ids = caregiverIds.slice(offset, offset + 100);
+      const page = await deps.db.rows("app", "cuidadores", {
+        select: "id,telefone",
+        id: `in.(${ids.join(",")})`,
+        limit: String(ids.length),
+      });
+      caregivers.push(...page.filter((row) => ids.includes(String(row.id))));
+    }
+    const recipients = caregivers.map((caregiver) => {
+      const phone = caregiver.telefone;
+      return typeof phone === "string" && /^[1-9][0-9]{7,14}$/.test(phone)
+        ? phone
+        : null;
     });
-    if (contacts.length > 10) {
+    const phones = [
+      ...new Set(
+        recipients.filter((p): p is string => p !== null),
+      ),
+    ];
+    if (phones.length > 10) {
       throw new HttpError(
         400,
         "INVALID_REQUEST",
-        "Mantenha no máximo dez contatos de confiança para os avisos.",
+        "Mantenha no máximo dez números de WhatsApp diferentes entre os cuidadores vinculados. Nenhum aviso foi enviado.",
       );
     }
-    const phones = [
-      ...new Set(
-        contacts.map((c) => normalizePhone(c.telefone)).filter((
-          p,
-        ): p is string => p !== null),
-      ),
-    ];
     const totals = {
       accepted: 0,
       failed: 0,
-      skipped: contacts.filter((c) => !normalizePhone(c.telefone)).length,
+      skipped: recipients.filter((phone) => phone === null).length,
       unknown: 0,
       processing: 0,
     };

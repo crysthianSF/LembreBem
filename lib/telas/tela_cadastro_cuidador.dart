@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lembrebem/backend/cuidador_api.dart';
 import 'package:lembrebem/backend/supabase_backend.dart';
+import 'package:lembrebem/backend/telefone_whatsapp.dart';
 import 'package:lembrebem/telas/fundo_decorado.dart';
 import 'package:lembrebem/telas/tela_cuidador_painel.dart';
 import 'package:lembrebem/telas/tela_login.dart';
@@ -21,6 +22,7 @@ class _TelaCadastroCuidadorState extends State<TelaCadastroCuidador> {
   final _nomeController = TextEditingController();
   final _registroController = TextEditingController();
   final _emailController = TextEditingController();
+  final _telefoneController = TextEditingController();
   final _senhaController = TextEditingController();
   final CuidadorApi _cuidadorApi = CuidadorApi();
 
@@ -31,6 +33,7 @@ class _TelaCadastroCuidadorState extends State<TelaCadastroCuidador> {
     _nomeController.dispose();
     _registroController.dispose();
     _emailController.dispose();
+    _telefoneController.dispose();
     _senhaController.dispose();
     super.dispose();
   }
@@ -46,6 +49,7 @@ class _TelaCadastroCuidadorState extends State<TelaCadastroCuidador> {
     final email = _emailController.text.trim();
     final senha = _senhaController.text;
     final registro = _registroController.text.trim();
+    final telefone = _telefoneController.text;
 
     try {
       final resposta = await SupabaseBackend.client.auth
@@ -59,6 +63,7 @@ class _TelaCadastroCuidadorState extends State<TelaCadastroCuidador> {
       await _cuidadorApi.registrarCuidador(
         nome: nome,
         email: email,
+        telefone: telefone,
         registroProfissional: registro.isEmpty ? null : registro,
       );
 
@@ -199,6 +204,23 @@ class _TelaCadastroCuidadorState extends State<TelaCadastroCuidador> {
                       }
                       return null;
                     },
+                  ),
+                  const SizedBox(height: 16),
+                  CampoComIcone(
+                    key: const Key('cadastro-cuidador-telefone'),
+                    controller: _telefoneController,
+                    rotulo: 'Telefone com WhatsApp *',
+                    dica: '(45) 99999-9999 ou +55 45 99999-9999',
+                    icone: Icons.phone_outlined,
+                    teclado: TextInputType.phone,
+                    validador: validarTelefoneWhatsApp,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Para receber os avisos de dose perdida dos pacientes '
+                    'vinculados, envie ACEITO deste número para o WhatsApp '
+                    'do LembreBem. Você pode cancelar enviando SAIR.',
+                    style: TextStyle(fontSize: 12, color: corTextoCinza),
                   ),
                   const SizedBox(height: 16),
                   CampoComIcone(
